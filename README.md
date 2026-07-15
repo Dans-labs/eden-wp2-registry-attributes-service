@@ -16,9 +16,11 @@ Configuration is provided through environment variables with the `REGISTRY_` pre
 
 - `REGISTRY_FUSEKI_SPARQL_ENDPOINT`: full HTTP URL of the Fuseki query endpoint.
 - `REGISTRY_SPARQL_TIMEOUT_SECONDS`: request timeout for SPARQL queries.
+- `REGISTRY_REPOSITORY_GRAPH_PREFIX`: named graph prefix for repository discovery (default: `eden://harvester/harmonized/`).
+- `REGISTRY_REPOSITORY_CATALOG_TYPE_LITERAL`: literal value used in `dcterms:type` for repositories (default: `dcat:Catalog`).
 - `REGISTRY_REPOSITORY_TYPE_IRI`: optional RDF type used to limit repository results.
 - `REGISTRY_SERVICE_TYPE_IRI`: optional RDF type used to limit service results.
-- `REGISTRY_REPOSITORY_URL_PREDICATES`: optional JSON array of IRIs used to locate repository URLs.
+- `REGISTRY_REPOSITORY_TITLE_PREDICATES`: optional JSON array of IRIs used to locate repository titles.
 - `REGISTRY_SERVICE_RELATION_PREDICATES`: optional JSON array of IRIs used to connect repositories to services.
 - `REGISTRY_SERVICE_URL_PREDICATES`: optional JSON array of IRIs used to locate service URLs.
 
@@ -40,7 +42,7 @@ Build and run the container:
 ```bash
 docker build -t wp2-registry-attributes-service .
 docker run --rm -p 8000:8000 \
-  -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://host.docker.internal:3030/ds/query \
+  -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://localhost:3030/service_registry_store/sparql \
   wp2-registry-attributes-service
 ```
 
@@ -53,9 +55,7 @@ docker run --rm -p 8000:8000 \
   "repositories": [
     {
       "uri": "https://example.org/repositories/repo-1",
-      "urls": [
-        "https://github.com/example/repo-1"
-      ]
+      "title": "Repository 1"
     }
   ]
 }

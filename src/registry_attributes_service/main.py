@@ -23,7 +23,9 @@ app = FastAPI(title=get_settings().app_name, lifespan=lifespan)
 
 @app.get("/healthz", response_model=HealthResponse)
 async def healthz() -> HealthResponse:
-    return HealthResponse(status="ok")
+    fuseki_available = await app.state.fuseki_client.is_available()
+    status = "ok" if fuseki_available else "degraded"
+    return HealthResponse(status=status, fuseki_available=fuseki_available)
 
 
 @app.get("/repositories", response_model=RepositoryListResponse)

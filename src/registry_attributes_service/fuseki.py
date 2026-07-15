@@ -8,6 +8,8 @@ from registry_attributes_service.models import RepositorySummary, ServiceSummary
 
 
 PREFIXES = """
+PREFIX dcat: <http://www.w3.org/ns/dcat#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 """.strip()
@@ -21,29 +23,55 @@ class FusekiClient:
     async def close(self) -> None:
         await self._client.aclose()
 
+    async def is_available(self) -> bool:
+        try:
+            response = await self._client.get(
+                self._settings.fuseki_sparql_endpoint,
+                params={"query": "ASK {}"},
+                headers={"Accept": "application/sparql-results+json"},
+                timeout=5.0,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            # it must have this boolean, and if false it means the store has nothing in the default graph
+            if "boolean" not in payload:
+                return False
+            #if not payload.get("boolean"):
+            # could log a warning that the store is probably empty
+            return True
+        except (httpx.HTTPError, ValueError):
+            return False
+
     async def list_repositories(self) -> list[RepositorySummary]:
+        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_literal)
+        graph_prefix = self._escape_sparql_literal(self._settings.repository_graph_prefix)
         query = "\n".join(
             [
                 PREFIXES,
-                "SELECT DISTINCT ?repository ?repositoryUrl WHERE {",
-                *self._repository_type_clause(),
-                self._values_clause("?serviceRelationPredicate", self._settings.service_relation_predicates),
-                self._values_clause("?repositoryUrlPredicate", self._settings.repository_url_predicates),
-                "  ?repository ?serviceRelationPredicate ?service .",
-                "  ?repository ?repositoryUrlPredicate ?repositoryUrl .",
+                "SELECT DISTINCT ?g ?repository ?repositoryTitle WHERE {",
+                "  GRAPH ?g {",
+                f"    ?repository dcterms:type \"{catalog_type}\" .",
+                "    OPTIONAL {",
+                "      ?repository dcterms:title ?repositoryTitle .",
+                "    }",
+                "  }",
+                f"  FILTER(STRSTARTS(STR(?g), \"{graph_prefix}\"))",
                 "}",
-                "ORDER BY ?repository ?repositoryUrl",
+                "ORDER BY ?repository ?repositoryTitle",
             ]
         )
         bindings = await self._execute_query(query)
-        repositories: dict[str, set[str]] = defaultdict(set)
+        repositories: dict[str, str | None] = {}
         for row in bindings:
             repository_uri = self._binding_value(row, "repository")
-            repository_url = self._binding_value(row, "repositoryUrl")
-            repositories[repository_uri].add(repository_url)
+            repository_title = self._optional_binding_value(row, "repositoryTitle")
+            if repository_uri not in repositories:
+                repositories[repository_uri] = repository_title
+            elif repositories[repository_uri] is None and repository_title is not None:
+                repositories[repository_uri] = repository_title
         return [
-            RepositorySummary(uri=repository_uri, urls=sorted(urls))
-            for repository_uri, urls in sorted(repositories.items())
+            RepositorySummary(uri=repository_uri, title=title)
+            for repository_uri, title in sorted(repositories.items())
         ]
 
     async def list_repository_services(self, repository_uri: str) -> list[ServiceSummary]:
@@ -104,5 +132,16 @@ class FusekiClient:
         return str(row[field_name]["value"])
 
     @staticmethod
+    def _optional_binding_value(row: dict[str, Any], field_name: str) -> str | None:
+        field = row.get(field_name)
+        if not field:
+            return None
+        return str(field["value"])
+
+    @staticmethod
     def _escape_iri(value: str) -> str:
         return value.replace(">", "%3E")
+
+    @staticmethod
+    def _escape_sparql_literal(value: str) -> str:
+        return value.replace("\\", "\\\\").replace('"', '\\"')

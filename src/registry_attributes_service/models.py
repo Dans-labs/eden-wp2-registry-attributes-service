@@ -3,7 +3,7 @@ from pydantic import BaseModel
 
 class RepositorySummary(BaseModel):
     uri: str
-    urls: list[str]
+    title: str | None = None
 
 
 class ServiceSummary(BaseModel):
@@ -22,3 +22,4 @@ class RepositoryServicesResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+    fuseki_available: bool
