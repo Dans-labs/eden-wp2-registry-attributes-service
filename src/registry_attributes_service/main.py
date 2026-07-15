@@ -1,0 +1,39 @@
+from contextlib import asynccontextmanager
+from urllib.parse import unquote
+
+from fastapi import FastAPI
+
+from registry_attributes_service.config import get_settings
+from registry_attributes_service.fuseki import FusekiClient
+from registry_attributes_service.models import HealthResponse, RepositoryListResponse, RepositoryServicesResponse
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    app.state.fuseki_client = FusekiClient(settings)
+    try:
+        yield
+    finally:
+        await app.state.fuseki_client.close()
+
+
+app = FastAPI(title=get_settings().app_name, lifespan=lifespan)
+
+
+@app.get("/healthz", response_model=HealthResponse)
+async def healthz() -> HealthResponse:
+    return HealthResponse(status="ok")
+
+
+@app.get("/repositories", response_model=RepositoryListResponse)
+async def list_repositories() -> RepositoryListResponse:
+    repositories = await app.state.fuseki_client.list_repositories()
+    return RepositoryListResponse(repositories=repositories)
+
+
+@app.get("/repositories/{repository_id:path}/services", response_model=RepositoryServicesResponse)
+async def list_repository_services(repository_id: str) -> RepositoryServicesResponse:
+    repository_uri = unquote(repository_id)
+    services = await app.state.fuseki_client.list_repository_services(repository_uri)
+    return RepositoryServicesResponse(repository_uri=repository_uri, services=services)

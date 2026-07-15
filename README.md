@@ -1,0 +1,78 @@
+# WP2 Registry Attributes Service
+
+This project provides a FastAPI service that queries an Apache Fuseki SPARQL endpoint and returns JSON.
+
+## Endpoints
+
+- `GET /healthz`
+- `GET /repositories`
+- `GET /repositories/{repository-uri}/services`
+
+The `repository-uri` path segment must be URL encoded if it contains characters such as `/` or `:`.
+
+## Configuration
+
+Configuration is provided through environment variables with the `REGISTRY_` prefix.
+
+- `REGISTRY_FUSEKI_SPARQL_ENDPOINT`: full HTTP URL of the Fuseki query endpoint.
+- `REGISTRY_SPARQL_TIMEOUT_SECONDS`: request timeout for SPARQL queries.
+- `REGISTRY_REPOSITORY_TYPE_IRI`: optional RDF type used to limit repository results.
+- `REGISTRY_SERVICE_TYPE_IRI`: optional RDF type used to limit service results.
+- `REGISTRY_REPOSITORY_URL_PREDICATES`: optional JSON array of IRIs used to locate repository URLs.
+- `REGISTRY_SERVICE_RELATION_PREDICATES`: optional JSON array of IRIs used to connect repositories to services.
+- `REGISTRY_SERVICE_URL_PREDICATES`: optional JSON array of IRIs used to locate service URLs.
+
+If the RDF model in Fuseki uses different predicates, set the predicate lists to match your ontology.
+
+## Local development with uv
+
+Install `uv`, then run:
+
+```bash
+uv sync
+uv run uvicorn registry_attributes_service.main:app --host 0.0.0.0 --port 8000 --app-dir src
+```
+
+## Docker
+
+Build and run the container:
+
+```bash
+docker build -t wp2-registry-attributes-service .
+docker run --rm -p 8000:8000 \
+  -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://host.docker.internal:3030/ds/query \
+  wp2-registry-attributes-service
+```
+
+## Example responses
+
+`GET /repositories`
+
+```json
+{
+  "repositories": [
+    {
+      "uri": "https://example.org/repositories/repo-1",
+      "urls": [
+        "https://github.com/example/repo-1"
+      ]
+    }
+  ]
+}
+```
+
+`GET /repositories/https%3A%2F%2Fexample.org%2Frepositories%2Frepo-1/services`
+
+```json
+{
+  "repository_uri": "https://example.org/repositories/repo-1",
+  "services": [
+    {
+      "uri": "https://example.org/services/api",
+      "urls": [
+        "https://api.example.org"
+      ]
+    }
+  ]
+}
+```

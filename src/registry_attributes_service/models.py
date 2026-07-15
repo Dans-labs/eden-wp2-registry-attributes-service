@@ -1,0 +1,24 @@
+from pydantic import BaseModel
+
+
+class RepositorySummary(BaseModel):
+    uri: str
+    urls: list[str]
+
+
+class ServiceSummary(BaseModel):
+    uri: str
+    urls: list[str]
+
+
+class RepositoryListResponse(BaseModel):
+    repositories: list[RepositorySummary]
+
+
+class RepositoryServicesResponse(BaseModel):
+    repository_uri: str
+    services: list[ServiceSummary]
+
+
+class HealthResponse(BaseModel):
+    status: str
