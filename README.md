@@ -76,3 +76,13 @@ docker run --rm -p 8000:8000 \
   ]
 }
 ```
+
+## Development setup with Fuseki
+
+Having a 'local' Fuseki running with some triples in it can be useful when developing. The simplest way to do that is to clone the `wp2-repo-harvester` and have that setup. It will provide for a way to install and run a local Fuseki and fill it via the harvesting service. 
+
+Once setup and filled you can run it like this:
+```
+cd ~/tools/apache-jena-fuseki-5.6.0
+./fuseki-server --update --tdb2 --loc=./data /service_registry_store
+```
