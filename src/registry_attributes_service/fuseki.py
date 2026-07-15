@@ -1,4 +1,3 @@
-from collections import defaultdict
 from typing import Any
 
 import httpx
@@ -80,31 +79,54 @@ class FusekiClient:
         query = "\n".join(
             [
                 PREFIXES,
-                "SELECT DISTINCT ?g ?service ?serviceUrl WHERE {",
+                "SELECT DISTINCT ?g ?service ?serviceTitle ?serviceConformsTo ?serviceEndpointUrl WHERE {",
                 "  GRAPH ?g {",
                 f"    BIND(<{self._escape_iri(repository_uri)}> AS ?repository)",
                 f"    ?repository dcterms:type \"{catalog_type}\" .",
                 "    ?repository dcat:service ?service .",
                 *self._service_type_clause(),
                 self._values_clause("?serviceRelationPredicate", self._settings.service_relation_predicates),
-                self._values_clause("?serviceUrlPredicate", self._settings.service_url_predicates),
                 "    OPTIONAL { ?repository ?serviceRelationPredicate ?service . }",
-                "    ?service ?serviceUrlPredicate ?serviceUrl .",
+                "    OPTIONAL { ?service dcterms:title ?serviceTitle . }",
+                "    OPTIONAL { ?service dcterms:conformsTo ?serviceConformsTo . }",
+                "    OPTIONAL {",
+                self._values_clause("?serviceEndpointUrlPredicate", self._settings.service_endpoint_url_predicates),
+                "      ?service ?serviceEndpointUrlPredicate ?serviceEndpointUrl .",
+                "    }",
                 "  }",
                 f"  FILTER(STRSTARTS(STR(?g), \"{graph_prefix}\"))",
                 "}",
-                "ORDER BY ?service ?serviceUrl",
+                "ORDER BY ?service ?serviceTitle ?serviceConformsTo ?serviceEndpointUrl",
             ]
         )
         bindings = await self._execute_query(query)
-        services: dict[str, set[str]] = defaultdict(set)
+        services: dict[str, dict[str, str | None]] = {}
         for row in bindings:
             service_uri = self._binding_value(row, "service")
-            service_url = self._binding_value(row, "serviceUrl")
-            services[service_uri].add(service_url)
+            service_title = self._optional_binding_value(row, "serviceTitle")
+            service_conforms_to = self._optional_binding_value(row, "serviceConformsTo")
+            service_endpoint_url = self._optional_binding_value(row, "serviceEndpointUrl")
+            if service_uri not in services:
+                services[service_uri] = {
+                    "title": service_title,
+                    "conforms_to": service_conforms_to,
+                    "endpoint_url": service_endpoint_url,
+                }
+                continue
+            if services[service_uri]["title"] is None and service_title is not None:
+                services[service_uri]["title"] = service_title
+            if services[service_uri]["conforms_to"] is None and service_conforms_to is not None:
+                services[service_uri]["conforms_to"] = service_conforms_to
+            if services[service_uri]["endpoint_url"] is None and service_endpoint_url is not None:
+                services[service_uri]["endpoint_url"] = service_endpoint_url
         return [
-            ServiceSummary(uri=service_uri, urls=sorted(urls))
-            for service_uri, urls in sorted(services.items())
+            ServiceSummary(
+                uri=service_uri,
+                title=service_data["title"],
+                conformsTo=service_data["conforms_to"],
+                endpointUrl=service_data["endpoint_url"],
+            )
+            for service_uri, service_data in sorted(services.items())
         ]
 
     async def _execute_query(self, query: str) -> list[dict[str, Any]]:

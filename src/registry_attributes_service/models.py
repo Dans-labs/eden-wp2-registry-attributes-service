@@ -8,7 +8,9 @@ class RepositorySummary(BaseModel):
 
 class ServiceSummary(BaseModel):
     uri: str
-    urls: list[str]
+    title: str | None = None
+    conformsTo: str | None = None
+    endpointUrl: str | None = None
 
 
 class RepositoryListResponse(BaseModel):

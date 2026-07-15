@@ -30,13 +30,9 @@ class Settings(BaseSettings):
             "http://www.w3.org/ns/sosa/hasSubSystem",
         ]
     )
-    service_url_predicates: list[str] = Field(
+    service_endpoint_url_predicates: list[str] = Field(
         default_factory=lambda: [
-            "http://schema.org/url",
-            "http://schema.org/endpointURL",
             "http://www.w3.org/ns/dcat#endpointURL",
-            "http://usefulinc.com/ns/doap#browse",
-            "http://www.w3.org/2000/01/rdf-schema#seeAlso",
         ]
     )
 

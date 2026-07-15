@@ -22,7 +22,7 @@ Configuration is provided through environment variables with the `REGISTRY_` pre
 - `REGISTRY_SERVICE_TYPE_IRI`: optional RDF type used to limit service results.
 - `REGISTRY_REPOSITORY_TITLE_PREDICATES`: optional JSON array of IRIs used to locate repository titles.
 - `REGISTRY_SERVICE_RELATION_PREDICATES`: optional JSON array of IRIs used to connect repositories to services.
-- `REGISTRY_SERVICE_URL_PREDICATES`: optional JSON array of IRIs used to locate service URLs.
+- `REGISTRY_SERVICE_ENDPOINT_URL_PREDICATES`: optional JSON array of IRIs used to locate service endpoint URLs.
 
 If the RDF model in Fuseki uses different predicates, set the predicate lists to match your ontology.
 
@@ -69,9 +69,9 @@ docker run --rm -p 8000:8000 \
   "services": [
     {
       "uri": "https://example.org/services/api",
-      "urls": [
-        "https://api.example.org"
-      ]
+      "title": "Example API",
+      "conformsTo": "https://example.org/spec/openapi-3.1",
+      "endpointUrl": "https://api.example.org"
     }
   ]
 }
