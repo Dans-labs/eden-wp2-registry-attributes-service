@@ -75,16 +75,23 @@ class FusekiClient:
         ]
 
     async def list_repository_services(self, repository_uri: str) -> list[ServiceSummary]:
+        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_literal)
+        graph_prefix = self._escape_sparql_literal(self._settings.repository_graph_prefix)
         query = "\n".join(
             [
                 PREFIXES,
-                "SELECT DISTINCT ?service ?serviceUrl WHERE {",
-                f"  BIND(<{self._escape_iri(repository_uri)}> AS ?repository)",
+                "SELECT DISTINCT ?g ?service ?serviceUrl WHERE {",
+                "  GRAPH ?g {",
+                f"    BIND(<{self._escape_iri(repository_uri)}> AS ?repository)",
+                f"    ?repository dcterms:type \"{catalog_type}\" .",
+                "    ?repository dcat:service ?service .",
                 *self._service_type_clause(),
                 self._values_clause("?serviceRelationPredicate", self._settings.service_relation_predicates),
                 self._values_clause("?serviceUrlPredicate", self._settings.service_url_predicates),
-                "  ?repository ?serviceRelationPredicate ?service .",
-                "  ?service ?serviceUrlPredicate ?serviceUrl .",
+                "    OPTIONAL { ?repository ?serviceRelationPredicate ?service . }",
+                "    ?service ?serviceUrlPredicate ?serviceUrl .",
+                "  }",
+                f"  FILTER(STRSTARTS(STR(?g), \"{graph_prefix}\"))",
                 "}",
                 "ORDER BY ?service ?serviceUrl",
             ]
