@@ -45,6 +45,7 @@ docker run --rm -p 8000:8000 \
   -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://localhost:3030/service_registry_store/sparql \
   wp2-registry-attributes-service
 ```
+__NOTE__ For development you can make it automatically reload on changes (watching) with:  `--reload`. 
 
 ## Example responses
 

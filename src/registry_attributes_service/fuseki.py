@@ -34,11 +34,14 @@ class FusekiClient:
             payload = response.json()
             # it must have this boolean, and if false it means the store has nothing in the default graph
             if "boolean" not in payload:
+                print("Availability check: Error; Unexpected response from Fuseki SPARQL endpoint, missing 'boolean' field.")
                 return False
-            #if not payload.get("boolean"):
-            # could log a warning that the store is probably empty
+            else:
+                print(f"Availability check: Fuseki SPARQL endpoint returned boolean: {payload['boolean']}")
+            # It can be false and still OK
             return True
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as e:
+            print(f"Availability check: Error connecting to Fuseki SPARQL endpoint: {e}")
             return False
 
     async def list_repositories(self) -> list[RepositorySummary]:
