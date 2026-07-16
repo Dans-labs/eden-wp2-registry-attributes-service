@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     fuseki_sparql_endpoint: str = "http://localhost:3030/service_registry_store/sparql"
     sparql_timeout_seconds: float = 10.0
     repository_graph_prefix: str = "eden://harvester/harmonized/"
-    repository_catalog_type_literal: str = "dcat:Catalog"
+    repository_catalog_type_iri: str = "dcat:Catalog"
     repository_type_iri: str | None = None
     service_type_iri: str | None = None
     repository_title_predicates: list[str] = Field(

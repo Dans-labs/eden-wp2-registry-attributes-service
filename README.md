@@ -34,18 +34,18 @@ Install `uv`, then run:
 uv sync
 uv run uvicorn registry_attributes_service.main:app --host 0.0.0.0 --port 8000 --app-dir src
 ```
+__NOTE__ For development you can make it automatically reload on changes (watching) with:  `--reload`. 
 
 ## Docker
 
 Build and run the container:
 
 ```bash
-docker build -t wp2-registry-attributes-service .
+docker build -t eden-wp2-registry-attributes-service .
 docker run --rm -p 8000:8000 \
   -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://localhost:3030/service_registry_store/sparql \
-  wp2-registry-attributes-service
+  eden-wp2-registry-attributes-service
 ```
-__NOTE__ For development you can make it automatically reload on changes (watching) with:  `--reload`. 
 
 ## Example responses
 

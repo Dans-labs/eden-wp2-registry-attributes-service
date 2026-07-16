@@ -22,11 +22,13 @@ class FusekiClient:
     async def close(self) -> None:
         await self._client.aclose()
 
+    ###
+    # Check if the Fuseki SPARQL endpoint is available
     async def is_available(self) -> bool:
         try:
             response = await self._client.get(
                 self._settings.fuseki_sparql_endpoint,
-                params={"query": "ASK {}"},
+                params={"query": "ASK {}"}, # The simplest query with least overhead, just to check if the endpoint is alive and responding
                 headers={"Accept": "application/sparql-results+json"},
                 timeout=5.0,
             )
@@ -44,15 +46,33 @@ class FusekiClient:
             print(f"Availability check: Error connecting to Fuseki SPARQL endpoint: {e}")
             return False
 
+    ###
+    # Getting all (harmonized) repositories with their names
+    #
+    # Simple example SPARQL query, without the DISTINCT, ORDER BY and OPTIONAL
+    #
+    #    PREFIX dcat: <http://www.w3.org/ns/dcat#>
+    #    PREFIX dcterms: <http://purl.org/dc/terms/>
+    #    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+    #    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+    #    SELECT ?repository ?repositoryTitle
+    #    WHERE {
+    #       GRAPH ?g {
+    #           ?repository a dcat:Catalog ;
+    #                    dcterms:title ?repositoryTitle .
+    #       }
+    #       FILTER(STRSTARTS(STR(?g), "eden://harvester/harmonized/"))
+    #    }
+    #
     async def list_repositories(self) -> list[RepositorySummary]:
-        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_literal)
+        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_iri)
         graph_prefix = self._escape_sparql_literal(self._settings.repository_graph_prefix)
         query = "\n".join(
             [
                 PREFIXES,
                 "SELECT DISTINCT ?g ?repository ?repositoryTitle WHERE {",
                 "  GRAPH ?g {",
-                f"    ?repository dcterms:type \"{catalog_type}\" .",
+                f"    ?repository rdf:type {catalog_type} .",
                 "    OPTIONAL {",
                 "      ?repository dcterms:title ?repositoryTitle .",
                 "    }",
@@ -76,8 +96,31 @@ class FusekiClient:
             for repository_uri, title in sorted(repositories.items())
         ]
 
+    ###
+    # Get the service info for a given repository
+    #
+    # Simple example SPARQL query (for https://data.4tu.nl/), 
+    # without the DISTINCT, ORDER BY and OPTIONAL
+    #
+    #    PREFIX dcat: <http://www.w3.org/ns/dcat#>
+    #    PREFIX dcterms: <http://purl.org/dc/terms/>
+    #    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+    #    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+    #    SELECT ?service ?serviceTitle ?serviceConformsTo ?serviceEndpointUrl
+    #    WHERE {
+    #       GRAPH ?g {
+    #           BIND(<https://data.4tu.nl/> AS ?repository)
+    #           ?repository a dcat:Catalog ;
+    #               dcat:service ?service .
+    #           ?service dcterms:title ?serviceTitle ;
+    #                dcterms:conformsTo ?serviceConformsTo ;
+    #                dcat:endpointURL ?serviceEndpointUrl .
+    #       }
+    #       FILTER(STRSTARTS(STR(?g), "eden://harvester/harmonized/"))
+    #    }
+    #
     async def list_repository_services(self, repository_uri: str) -> list[ServiceSummary]:
-        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_literal)
+        catalog_type = self._escape_sparql_literal(self._settings.repository_catalog_type_iri)
         graph_prefix = self._escape_sparql_literal(self._settings.repository_graph_prefix)
         query = "\n".join(
             [
@@ -85,7 +128,7 @@ class FusekiClient:
                 "SELECT DISTINCT ?g ?service ?serviceTitle ?serviceConformsTo ?serviceEndpointUrl WHERE {",
                 "  GRAPH ?g {",
                 f"    BIND(<{self._escape_iri(repository_uri)}> AS ?repository)",
-                f"    ?repository dcterms:type \"{catalog_type}\" .",
+                f"    ?repository rdf:type {catalog_type} .",
                 "    ?repository dcat:service ?service .",
                 *self._service_type_clause(),
                 self._values_clause("?serviceRelationPredicate", self._settings.service_relation_predicates),

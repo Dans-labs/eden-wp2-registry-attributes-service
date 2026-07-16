@@ -1,5 +1,5 @@
 [project]
-name = "wp2-registry-attributes-service"
+name = "eden-wp2-registry-attributes-service"
 version = "0.1.0"
 description = "FastAPI service that queries Fuseki for repository and service metadata."
 readme = "README.md"
