@@ -43,7 +43,7 @@ class FusekiClient:
             # It can be false and still OK
             return True
         except (httpx.HTTPError, ValueError) as e:
-            print(f"Availability check: Error connecting to Fuseki SPARQL endpoint: {e}")
+            print(f"Availability check: Error connecting to Fuseki SPARQL endpoint ({self._settings.fuseki_sparql_endpoint}): {e}")
             return False
 
     ###

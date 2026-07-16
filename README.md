@@ -43,7 +43,8 @@ Build and run the container:
 ```bash
 docker build -t eden-wp2-registry-attributes-service .
 docker run --rm -p 8000:8000 \
-  -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://localhost:3030/service_registry_store/sparql \
+  --add-host=host.docker.internal:host-gateway \
+  -e REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://host.docker.internal:3030/service_registry_store/sparql \
   eden-wp2-registry-attributes-service
 ```
 
