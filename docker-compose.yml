@@ -1,0 +1,14 @@
+services:
+  registry-attributes-service:
+    build: .
+    image: eden-wp2-registry-attributes-service
+    container_name: eden-wp2-registry-attributes-service
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      REGISTRY_FUSEKI_SPARQL_ENDPOINT: http://host.docker.internal:3030/service_registry_store/sparql
