@@ -16,6 +16,7 @@ Configuration is provided through environment variables with the `REGISTRY_` pre
 
 - `REGISTRY_FUSEKI_SPARQL_ENDPOINT`: full HTTP URL of the Fuseki query endpoint.
 - `REGISTRY_SPARQL_TIMEOUT_SECONDS`: request timeout for SPARQL queries.
+- `REGISTRY_CORS_ALLOWED_ORIGINS`: optional JSON array of browser origins allowed to call the API (default: `["*"]`).
 - `REGISTRY_REPOSITORY_GRAPH_PREFIX`: named graph prefix for repository discovery (default: `eden://harvester/harmonized/`).
 - `REGISTRY_REPOSITORY_CATALOG_TYPE_LITERAL`: literal value used in `dcterms:type` for repositories (default: `dcat:Catalog`).
 - `REGISTRY_REPOSITORY_TYPE_IRI`: optional RDF type used to limit repository results.

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "WP2 Registry Attributes Service"
     fuseki_sparql_endpoint: str = "http://localhost:3030/service_registry_store/sparql"
     sparql_timeout_seconds: float = 10.0
+    cors_allowed_origins: list[str] = Field(default_factory=lambda: ["*"])
     repository_graph_prefix: str = "eden://harvester/harmonized/"
     repository_catalog_type_iri: str = "dcat:Catalog"
     repository_type_iri: str | None = None

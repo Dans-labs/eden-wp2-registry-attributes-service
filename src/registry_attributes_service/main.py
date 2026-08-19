@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import unquote
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from registry_attributes_service.config import get_settings
 from registry_attributes_service.fuseki import FusekiClient
@@ -18,7 +19,14 @@ async def lifespan(app: FastAPI):
         await app.state.fuseki_client.close()
 
 
-app = FastAPI(title=get_settings().app_name, lifespan=lifespan)
+settings = get_settings()
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/healthz", response_model=HealthResponse)
