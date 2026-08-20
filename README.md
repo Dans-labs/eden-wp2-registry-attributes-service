@@ -15,6 +15,8 @@ The `repository-uri` path segment must be URL encoded if it contains characters 
 Configuration is provided through environment variables with the `REGISTRY_` prefix.
 
 - `REGISTRY_FUSEKI_SPARQL_ENDPOINT`: full HTTP URL of the Fuseki query endpoint.
+- `REGISTRY_FUSEKI_USERNAME`: optional username for Fuseki HTTP Basic authentication.
+- `REGISTRY_FUSEKI_PASSWORD`: optional password for Fuseki HTTP Basic authentication.
 - `REGISTRY_SPARQL_TIMEOUT_SECONDS`: request timeout for SPARQL queries.
 - `REGISTRY_CORS_ALLOWED_ORIGINS`: optional JSON array of browser origins allowed to call the API (default: `["*"]`).
 - `REGISTRY_REPOSITORY_GRAPH_PREFIX`: named graph prefix for repository discovery (default: `eden://harvester/harmonized/`).

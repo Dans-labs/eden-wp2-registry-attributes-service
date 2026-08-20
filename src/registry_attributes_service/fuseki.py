@@ -17,7 +17,10 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 class FusekiClient:
     def __init__(self, settings: Settings):
         self._settings = settings
-        self._client = httpx.AsyncClient(timeout=settings.sparql_timeout_seconds)
+        self._client = httpx.AsyncClient(
+            auth=self._fuseki_auth(),
+            timeout=settings.sparql_timeout_seconds,
+        )
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -196,6 +199,14 @@ class FusekiClient:
             return []
         service_type_iri = self._escape_iri(self._settings.service_type_iri)
         return [f"  ?service rdf:type <{service_type_iri}> ."]
+
+    def _fuseki_auth(self) -> tuple[str, str] | None:
+        if self._settings.fuseki_username is None or self._settings.fuseki_password is None:
+            return None
+        return (
+            self._settings.fuseki_username,
+            self._settings.fuseki_password.get_secret_value(),
+        )
 
     @staticmethod
     def _values_clause(variable_name: str, iris: list[str]) -> str:
