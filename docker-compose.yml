@@ -1,6 +1,8 @@
 services:
   registry-attributes-service:
     build: .
+    # instead of build: . you could use a prebuilt image like this:
+    # image: ghcr.io/dans-labs/eden-wp2-registry-attributes-service:latest
     image: eden-wp2-registry-attributes-service
     container_name: eden-wp2-registry-attributes-service
     restart: unless-stopped
@@ -11,4 +13,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      REGISTRY_FUSEKI_SPARQL_ENDPOINT: http://host.docker.internal:3030/service_registry_store/sparql
+      - REGISTRY_FUSEKI_SPARQL_ENDPOINT
+      - REGISTRY_FUSEKI_USERNAME
+      - REGISTRY_FUSEKI_PASSWORD

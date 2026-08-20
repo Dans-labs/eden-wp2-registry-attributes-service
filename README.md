@@ -51,6 +51,14 @@ docker run --rm -p 8000:8000 \
   eden-wp2-registry-attributes-service
 ```
 
+The Docker Compose setup uses `REGISTRY_FUSEKI_SPARQL_ENDPOINT` from your environment when set, and inherits `REGISTRY_FUSEKI_USERNAME` and `REGISTRY_FUSEKI_PASSWORD` when they are available:
+
+```bash
+REGISTRY_FUSEKI_USERNAME=fuseki-user \
+REGISTRY_FUSEKI_PASSWORD=fuseki-password \
+docker compose up -d
+```
+
 ## Example responses
 
 `GET /repositories`

@@ -1,0 +1,3 @@
+REGISTRY_FUSEKI_SPARQL_ENDPOINT=http://host.docker.internal:3030/service_registry_store/sparql
+REGISTRY_FUSEKI_USERNAME=fuseki-username
+REGISTRY_FUSEKI_PASSWORD=fuseki-password
