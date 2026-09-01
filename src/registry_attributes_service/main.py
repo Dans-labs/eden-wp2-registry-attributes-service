@@ -46,12 +46,20 @@ async def healthz() -> HealthResponse:
 @app.get("/proxy")
 async def proxy(url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
     try:
-        upstream_response = await app.state.proxy_client.get(url)
+        target_url = httpx.URL(url)
     except httpx.InvalidURL as exc:
         raise HTTPException(status_code=400, detail=f"Invalid URL: {url}") from exc
+
+    if target_url.scheme not in {"http", "https"}:
+        raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
+
+    try:
+        upstream_response = await app.state.proxy_client.get(target_url)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
 
+    # Exclude certain headers from the upstream response before returning it to the client
+    # Only forward useful response metadata, but let the current server/client connection generate its own transport headers. 
     excluded_headers = {
         "connection",
         "content-encoding",

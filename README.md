@@ -9,6 +9,8 @@ This project provides a FastAPI service that queries an Apache Fuseki SPARQL end
 - `GET /repositories`
 - `GET /repositories/{repository-uri}/services`
 
+The `proxy` endpoint has nothing to do with communicating with the registry for information. However, it is very useful for retrieving information from sites that have CORS restricted and disallow the client code in the browser to retrieve it.   
+
 The `url` query parameter must be URL encoded when it contains reserved query-string characters.
 
 The `repository-uri` path segment must be URL encoded if it contains characters such as `/` or `:`.
