@@ -89,8 +89,13 @@ async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx
 
 async def _read_limited_response_content(response: httpx.Response) -> bytes:
     content_length = response.headers.get("content-length")
-    if content_length is not None and int(content_length) > MAX_PROXY_RESPONSE_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
+    if content_length is not None:
+        try:
+            declared_size = int(content_length)
+        except ValueError:
+            declared_size = None
+        if declared_size is not None and declared_size > MAX_PROXY_RESPONSE_SIZE_BYTES:
+            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
 
     chunks: list[bytes] = []
     total_size = 0
