@@ -5,8 +5,11 @@ This project provides a FastAPI service that queries an Apache Fuseki SPARQL end
 ## Endpoints
 
 - `GET /healthz`
+- `GET /proxy?url={url}`
 - `GET /repositories`
 - `GET /repositories/{repository-uri}/services`
+
+The `url` query parameter must be URL encoded when it contains reserved query-string characters.
 
 The `repository-uri` path segment must be URL encoded if it contains characters such as `/` or `:`.
 

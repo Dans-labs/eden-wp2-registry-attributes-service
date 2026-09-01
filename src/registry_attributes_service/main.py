@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+from typing import Annotated
 from urllib.parse import unquote
 
-from fastapi import FastAPI
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from registry_attributes_service.config import get_settings
@@ -13,10 +15,15 @@ from registry_attributes_service.models import HealthResponse, RepositoryListRes
 async def lifespan(app: FastAPI):
     settings = get_settings()
     app.state.fuseki_client = FusekiClient(settings)
+    app.state.proxy_client = httpx.AsyncClient(
+        timeout=settings.sparql_timeout_seconds,
+        follow_redirects=True,
+    )
     try:
         yield
     finally:
         await app.state.fuseki_client.close()
+        await app.state.proxy_client.aclose()
 
 
 settings = get_settings()
@@ -36,6 +43,40 @@ async def healthz() -> HealthResponse:
     return HealthResponse(status=status, fuseki_available=fuseki_available)
 
 
+@app.get("/proxy")
+async def proxy(url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
+    try:
+        upstream_response = await app.state.proxy_client.get(url)
+    except httpx.InvalidURL as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid URL: {url}") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
+
+    excluded_headers = {
+        "connection",
+        "content-encoding",
+        "content-length",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
+    headers = {
+        header_name: header_value
+        for header_name, header_value in upstream_response.headers.items()
+        if header_name.lower() not in excluded_headers
+    }
+    return Response(
+        content=upstream_response.content,
+        status_code=upstream_response.status_code,
+        headers=headers,
+        media_type=upstream_response.headers.get("content-type"),
+    )
+
+
 @app.get("/repositories", response_model=RepositoryListResponse)
 async def list_repositories() -> RepositoryListResponse:
     repositories = await app.state.fuseki_client.list_repositories()
@@ -47,3 +88,4 @@ async def list_repository_services(repository_id: str) -> RepositoryServicesResp
     repository_uri = unquote(repository_id)
     services = await app.state.fuseki_client.list_repository_services(repository_uri)
     return RepositoryServicesResponse(repository_uri=repository_uri, services=services)
+
