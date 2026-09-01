@@ -20,6 +20,7 @@ async def lifespan(app: FastAPI):
         settings.proxy_rate_limit_requests,
         settings.proxy_rate_limit_window_seconds,
     )
+    app.state.proxy_max_response_size_mb = settings.proxy_max_response_size_mb
     try:
         yield
     finally:
@@ -47,7 +48,13 @@ async def healthz() -> HealthResponse:
 @app.get("/proxy")
 async def proxy(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
     client_key = request.client.host if request.client else "unknown"
-    return await proxy_url(app.state.proxy_client, url, app.state.proxy_rate_limiter, client_key)
+    return await proxy_url(
+        app.state.proxy_client,
+        url,
+        app.state.proxy_rate_limiter,
+        client_key,
+        app.state.proxy_max_response_size_mb,
+    )
 
 
 @app.get("/repositories", response_model=RepositoryListResponse)

@@ -13,8 +13,7 @@ from fastapi import HTTPException, Response
 
 ALLOWED_PROXY_SCHEMES = {"http", "https"}
 MAX_PROXY_REDIRECTS = 20
-MAX_PROXY_RESPONSE_SIZE_MB = 10
-MAX_PROXY_RESPONSE_SIZE_BYTES = MAX_PROXY_RESPONSE_SIZE_MB * 1024 * 1024
+DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB = 10
 EXCLUDED_PROXY_RESPONSE_HEADERS = {
     "connection",
     "content-encoding",
@@ -81,12 +80,13 @@ async def proxy_url(
     url: str,
     rate_limiter: ProxyRateLimiter | None = None,
     client_key: str | None = None,
+    max_response_size_mb: int = DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB,
 ) -> Response:
     if rate_limiter is not None:
         await rate_limiter.check(client_key or "unknown")
 
     target_url = _parse_proxy_url(url)
-    upstream_response = await _get_proxy_response(proxy_client, target_url)
+    upstream_response = await _get_proxy_response(proxy_client, target_url, max_response_size_mb)
     return _build_proxy_response(upstream_response)
 
 
@@ -105,7 +105,11 @@ def _validate_proxy_url(target_url: httpx.URL) -> None:
         raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
 
 
-async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx.URL) -> ProxyUpstreamResponse:
+async def _get_proxy_response(
+    proxy_client: httpx.AsyncClient,
+    target_url: httpx.URL,
+    max_response_size_mb: int,
+) -> ProxyUpstreamResponse:
     await _raise_if_internal_target(target_url)
 
     try:
@@ -113,7 +117,7 @@ async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx
         while True:
             async with proxy_client.stream("GET", target_url) as response:
                 if not response.has_redirect_location:
-                    content = await _read_limited_response_content(response)
+                    content = await _read_limited_response_content(response, max_response_size_mb)
                     return ProxyUpstreamResponse(
                         content=content,
                         status_code=response.status_code,
@@ -131,25 +135,30 @@ async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
 
 
-async def _read_limited_response_content(response: httpx.Response) -> bytes:
+async def _read_limited_response_content(response: httpx.Response, max_response_size_mb: int) -> bytes:
+    max_response_size_bytes = _megabytes_to_bytes(max_response_size_mb)
     content_length = response.headers.get("content-length")
     if content_length is not None:
         try:
             declared_size = int(content_length)
         except ValueError:
             declared_size = None
-        if declared_size is not None and declared_size > MAX_PROXY_RESPONSE_SIZE_BYTES:
-            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
+        if declared_size is not None and declared_size > max_response_size_bytes:
+            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {max_response_size_mb} MB limit")
 
     chunks: list[bytes] = []
     total_size = 0
     async for chunk in response.aiter_bytes():
         total_size += len(chunk)
-        if total_size > MAX_PROXY_RESPONSE_SIZE_BYTES:
-            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
+        if total_size > max_response_size_bytes:
+            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {max_response_size_mb} MB limit")
         chunks.append(chunk)
 
     return b"".join(chunks)
+
+
+def _megabytes_to_bytes(megabytes: int) -> int:
+    return megabytes * 1024 * 1024
 
 
 async def _raise_if_internal_target(target_url: httpx.URL) -> None:

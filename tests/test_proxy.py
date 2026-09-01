@@ -5,12 +5,15 @@ import pytest
 from fastapi import HTTPException
 
 from registry_attributes_service import proxy
+from registry_attributes_service.config import Settings
 from registry_attributes_service.main import app
 
 
 # Public example.com IP literal. These tests use fake upstream clients and never connect to it;
 # the literal keeps SSRF validation deterministic by avoiding DNS resolution in tests.
 PUBLIC_TEST_URL = "http://93.184.216.34"
+PROXY_TEST_MAX_RESPONSE_SIZE_MB = 1
+PROXY_TEST_MAX_RESPONSE_SIZE_BYTES = PROXY_TEST_MAX_RESPONSE_SIZE_MB * 1024 * 1024
 MISSING_APP_STATE = object()
 
 
@@ -82,11 +85,13 @@ def test_proxy_route_returns_upstream_response() -> None:
 
     original_proxy_client = replace_app_state("proxy_client", fake_client)
     original_rate_limiter = replace_app_state("proxy_rate_limiter", rate_limiter)
+    original_max_response_size = replace_app_state("proxy_max_response_size_mb", proxy.DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB)
     try:
         proxied_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/data"))
     finally:
         restore_app_state("proxy_client", original_proxy_client)
         restore_app_state("proxy_rate_limiter", original_rate_limiter)
+        restore_app_state("proxy_max_response_size_mb", original_max_response_size)
 
     assert proxied_response.status_code == 203
     assert proxied_response.headers["content-type"] == "text/plain"
@@ -123,26 +128,34 @@ def test_proxy_rejects_redirects_to_internal_targets() -> None:
     assert exc_info.value.detail == "Internal targets are not allowed"
 
 
-def test_proxy_rejects_declared_oversized_responses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(proxy, "MAX_PROXY_RESPONSE_SIZE_MB", 1)
-    monkeypatch.setattr(proxy, "MAX_PROXY_RESPONSE_SIZE_BYTES", 5)
-    fake_client = FakeProxyClient([response(200, b"", {"content-length": "6"})])
+def test_proxy_rejects_declared_oversized_responses() -> None:
+    fake_client = FakeProxyClient([response(200, b"", {"content-length": str(PROXY_TEST_MAX_RESPONSE_SIZE_BYTES + 1)})])
 
     with pytest.raises(HTTPException) as exc_info:
-        run_async(proxy.proxy_url(fake_client, f"{PUBLIC_TEST_URL}/large"))
+        run_async(
+            proxy.proxy_url(
+                fake_client,
+                f"{PUBLIC_TEST_URL}/large",
+                max_response_size_mb=PROXY_TEST_MAX_RESPONSE_SIZE_MB,
+            )
+        )
 
     assert exc_info.value.status_code == 413
     assert exc_info.value.detail == "Upstream response exceeds 1 MB limit"
 
 
-def test_proxy_rejects_streamed_oversized_responses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(proxy, "MAX_PROXY_RESPONSE_SIZE_MB", 1)
-    monkeypatch.setattr(proxy, "MAX_PROXY_RESPONSE_SIZE_BYTES", 5)
-    streamed_response = httpx.Response(200, stream=ChunkStream([b"hello", b"!"]))
+def test_proxy_rejects_streamed_oversized_responses() -> None:
+    streamed_response = httpx.Response(200, stream=ChunkStream([b"a" * PROXY_TEST_MAX_RESPONSE_SIZE_BYTES, b"!"]))
     fake_client = FakeProxyClient([streamed_response])
 
     with pytest.raises(HTTPException) as exc_info:
-        run_async(proxy.proxy_url(fake_client, f"{PUBLIC_TEST_URL}/chunked"))
+        run_async(
+            proxy.proxy_url(
+                fake_client,
+                f"{PUBLIC_TEST_URL}/chunked",
+                max_response_size_mb=PROXY_TEST_MAX_RESPONSE_SIZE_MB,
+            )
+        )
 
     assert exc_info.value.status_code == 413
     assert exc_info.value.detail == "Upstream response exceeds 1 MB limit"
@@ -168,15 +181,23 @@ def test_proxy_route_returns_rate_limit_response() -> None:
 
     original_proxy_client = replace_app_state("proxy_client", fake_client)
     original_rate_limiter = replace_app_state("proxy_rate_limiter", rate_limiter)
+    original_max_response_size = replace_app_state("proxy_max_response_size_mb", proxy.DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB)
     try:
         first_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/first"))
         second_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/second"))
     finally:
         restore_app_state("proxy_client", original_proxy_client)
         restore_app_state("proxy_rate_limiter", original_rate_limiter)
+        restore_app_state("proxy_max_response_size_mb", original_max_response_size)
 
     assert first_response.status_code == 200
     assert second_response.status_code == 429
     assert second_response.json()["detail"] == "Proxy rate limit exceeded"
     assert second_response.headers["retry-after"] == "60"
     assert len(fake_client.requests) == 1
+
+
+def test_proxy_max_response_size_is_configurable() -> None:
+    settings = Settings(proxy_max_response_size_mb=25)
+
+    assert settings.proxy_max_response_size_mb == 25
