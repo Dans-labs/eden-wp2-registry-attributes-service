@@ -3,7 +3,7 @@ import ipaddress
 import socket
 from contextlib import asynccontextmanager
 from typing import Annotated
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Response
@@ -99,13 +99,13 @@ async def _get_proxy_response(target_url: httpx.URL) -> httpx.Response:
         if redirect_count > 20:
             raise HTTPException(status_code=502, detail="Too many redirects")
 
-        target_url = response.next_request.url
+        target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
         if target_url.scheme not in {"http", "https"}:
             raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
         if await _is_internal_target(target_url):
             raise HTTPException(status_code=400, detail="Internal targets are not allowed")
 
-        response = await app.state.proxy_client.send(response.next_request)
+        response = await app.state.proxy_client.get(target_url)
     return response
 
 
