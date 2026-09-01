@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from registry_attributes_service import proxy
 from registry_attributes_service.main import app
