@@ -1,3 +1,6 @@
+import asyncio
+import ipaddress
+import socket
 from contextlib import asynccontextmanager
 from typing import Annotated
 from urllib.parse import unquote
@@ -17,7 +20,7 @@ async def lifespan(app: FastAPI):
     app.state.fuseki_client = FusekiClient(settings)
     app.state.proxy_client = httpx.AsyncClient(
         timeout=settings.sparql_timeout_seconds,
-        follow_redirects=True,
+        follow_redirects=False,
     )
     try:
         yield
@@ -53,8 +56,11 @@ async def proxy(url: Annotated[str, Query(description="URL to retrieve and proxy
     if target_url.scheme not in {"http", "https"}:
         raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
 
+    if await _is_internal_target(target_url):
+        raise HTTPException(status_code=400, detail="Internal targets are not allowed")
+
     try:
-        upstream_response = await app.state.proxy_client.get(target_url)
+        upstream_response = await _get_proxy_response(target_url)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
 
@@ -82,6 +88,58 @@ async def proxy(url: Annotated[str, Query(description="URL to retrieve and proxy
         status_code=upstream_response.status_code,
         headers=headers,
         media_type=upstream_response.headers.get("content-type"),
+    )
+
+
+async def _get_proxy_response(target_url: httpx.URL) -> httpx.Response:
+    response = await app.state.proxy_client.get(target_url)
+    redirect_count = 0
+    while response.has_redirect_location:
+        redirect_count += 1
+        if redirect_count > 20:
+            raise HTTPException(status_code=502, detail="Too many redirects")
+
+        target_url = response.next_request.url
+        if target_url.scheme not in {"http", "https"}:
+            raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
+        if await _is_internal_target(target_url):
+            raise HTTPException(status_code=400, detail="Internal targets are not allowed")
+
+        response = await app.state.proxy_client.send(response.next_request)
+    return response
+
+
+async def _is_internal_target(target_url: httpx.URL) -> bool:
+    if target_url.host is None:
+        return True
+
+    try:
+        return _is_internal_ip_address(ipaddress.ip_address(target_url.host))
+    except ValueError:
+        pass
+
+    try:
+        address_infos = await asyncio.get_running_loop().getaddrinfo(
+            target_url.host,
+            target_url.port,
+            type=socket.SOCK_STREAM,
+        )
+    except socket.gaierror:
+        return True
+
+    return any(_is_internal_ip_address(ipaddress.ip_address(address_info[4][0])) for address_info in address_infos)
+
+
+def _is_internal_ip_address(ip_address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return any(
+        (
+            ip_address.is_loopback,
+            ip_address.is_private,
+            ip_address.is_link_local,
+            ip_address.is_multicast,
+            ip_address.is_reserved,
+            ip_address.is_unspecified,
+        )
     )
 
 
