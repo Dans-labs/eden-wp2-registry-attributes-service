@@ -1,6 +1,9 @@
 import asyncio
 import ipaddress
+import math
 import socket
+import time
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
@@ -33,6 +36,35 @@ class ProxyUpstreamResponse:
     headers: httpx.Headers
 
 
+class ProxyRateLimiter:
+    def __init__(self, max_requests: int, window_seconds: float):
+        self._max_requests = max_requests
+        self._window_seconds = window_seconds
+        self._requests: defaultdict[str, deque[float]] = defaultdict(deque)
+        self._lock = asyncio.Lock()
+
+    async def check(self, client_key: str) -> None:
+        if self._max_requests <= 0 or self._window_seconds <= 0:
+            return
+
+        now = time.monotonic()
+        oldest_allowed = now - self._window_seconds
+        async with self._lock:
+            client_requests = self._requests[client_key]
+            while client_requests and client_requests[0] <= oldest_allowed:
+                client_requests.popleft()
+
+            if len(client_requests) >= self._max_requests:
+                retry_after_seconds = max(1, math.ceil(client_requests[0] + self._window_seconds - now))
+                raise HTTPException(
+                    status_code=429,
+                    detail="Proxy rate limit exceeded",
+                    headers={"Retry-After": str(retry_after_seconds)},
+                )
+
+            client_requests.append(now)
+
+
 def create_proxy_client(timeout_seconds: float) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         timeout=timeout_seconds,
@@ -40,7 +72,19 @@ def create_proxy_client(timeout_seconds: float) -> httpx.AsyncClient:
     )
 
 
-async def proxy_url(proxy_client: httpx.AsyncClient, url: str) -> Response:
+def create_proxy_rate_limiter(max_requests: int, window_seconds: float) -> ProxyRateLimiter:
+    return ProxyRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
+
+
+async def proxy_url(
+    proxy_client: httpx.AsyncClient,
+    url: str,
+    rate_limiter: ProxyRateLimiter | None = None,
+    client_key: str | None = None,
+) -> Response:
+    if rate_limiter is not None:
+        await rate_limiter.check(client_key or "unknown")
+
     target_url = _parse_proxy_url(url)
     upstream_response = await _get_proxy_response(proxy_client, target_url)
     return _build_proxy_response(upstream_response)

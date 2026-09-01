@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     fuseki_username: str | None = None
     fuseki_password: SecretStr | None = None
     sparql_timeout_seconds: float = 10.0
+    proxy_rate_limit_requests: int = 60
+    proxy_rate_limit_window_seconds: float = 60.0
     cors_allowed_origins: list[str] = Field(default_factory=lambda: ["*"])
     repository_graph_prefix: str = "eden://harvester/harmonized/"
     repository_catalog_type_iri: str = "dcat:Catalog"

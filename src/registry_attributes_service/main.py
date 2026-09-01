@@ -2,13 +2,13 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from urllib.parse import unquote
 
-from fastapi import FastAPI, Query, Response
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from registry_attributes_service.config import get_settings
 from registry_attributes_service.fuseki import FusekiClient
 from registry_attributes_service.models import HealthResponse, RepositoryListResponse, RepositoryServicesResponse
-from registry_attributes_service.proxy import create_proxy_client, proxy_url
+from registry_attributes_service.proxy import create_proxy_client, create_proxy_rate_limiter, proxy_url
 
 
 @asynccontextmanager
@@ -16,6 +16,10 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     app.state.fuseki_client = FusekiClient(settings)
     app.state.proxy_client = create_proxy_client(settings.sparql_timeout_seconds)
+    app.state.proxy_rate_limiter = create_proxy_rate_limiter(
+        settings.proxy_rate_limit_requests,
+        settings.proxy_rate_limit_window_seconds,
+    )
     try:
         yield
     finally:
@@ -41,8 +45,9 @@ async def healthz() -> HealthResponse:
 
 
 @app.get("/proxy")
-async def proxy(url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
-    return await proxy_url(app.state.proxy_client, url)
+async def proxy(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
+    client_key = request.client.host if request.client else "unknown"
+    return await proxy_url(app.state.proxy_client, url, app.state.proxy_rate_limiter, client_key)
 
 
 @app.get("/repositories", response_model=RepositoryListResponse)
