@@ -86,7 +86,32 @@ async def proxy_url(
         await rate_limiter.check(client_key or "unknown")
 
     target_url = _parse_proxy_url(url)
-    upstream_response = await _get_proxy_response(proxy_client, target_url, max_response_size_mb)
+    upstream_response = await _get_proxy_response(
+        proxy_client,
+        "GET",
+        target_url,
+        read_body=True,
+        max_response_size_mb=max_response_size_mb,
+    )
+    return _build_proxy_response(upstream_response)
+
+
+async def proxy_head_url(
+    proxy_client: httpx.AsyncClient,
+    url: str,
+    rate_limiter: ProxyRateLimiter | None = None,
+    client_key: str | None = None,
+) -> Response:
+    if rate_limiter is not None:
+        await rate_limiter.check(client_key or "unknown")
+
+    target_url = _parse_proxy_url(url)
+    upstream_response = await _get_proxy_response(
+        proxy_client,
+        "HEAD",
+        target_url,
+        read_body=False,
+    )
     return _build_proxy_response(upstream_response)
 
 
@@ -107,17 +132,21 @@ def _validate_proxy_url(target_url: httpx.URL) -> None:
 
 async def _get_proxy_response(
     proxy_client: httpx.AsyncClient,
+    method: str,
     target_url: httpx.URL,
-    max_response_size_mb: int,
+    read_body: bool,
+    max_response_size_mb: int = DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB,
 ) -> ProxyUpstreamResponse:
     await _raise_if_internal_target(target_url)
 
     try:
         redirect_count = 0
         while True:
-            async with proxy_client.stream("GET", target_url) as response:
+            async with proxy_client.stream(method, target_url) as response:
                 if not response.has_redirect_location:
-                    content = await _read_limited_response_content(response, max_response_size_mb)
+                    content = b""
+                    if read_body:
+                        content = await _read_limited_response_content(response, max_response_size_mb)
                     return ProxyUpstreamResponse(
                         content=content,
                         status_code=response.status_code,

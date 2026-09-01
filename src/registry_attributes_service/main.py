@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from registry_attributes_service.config import get_settings
 from registry_attributes_service.fuseki import FusekiClient
 from registry_attributes_service.models import HealthResponse, RepositoryListResponse, RepositoryServicesResponse
-from registry_attributes_service.proxy import create_proxy_client, create_proxy_rate_limiter, proxy_url
+from registry_attributes_service.proxy import create_proxy_client, create_proxy_rate_limiter, proxy_head_url, proxy_url
 
 
 @asynccontextmanager
@@ -55,6 +55,12 @@ async def proxy(request: Request, url: Annotated[str, Query(description="URL to 
         client_key,
         app.state.proxy_max_response_size_mb,
     )
+
+
+@app.head("/proxy")
+async def proxy_head(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
+    client_key = request.client.host if request.client else "unknown"
+    return await proxy_head_url(app.state.proxy_client, url, app.state.proxy_rate_limiter, client_key)
 
 
 @app.get("/repositories", response_model=RepositoryListResponse)

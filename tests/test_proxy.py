@@ -58,10 +58,10 @@ def response(status_code: int = 200, content: bytes = b"ok", headers: dict[str, 
     return httpx.Response(status_code, content=content, headers=headers)
 
 
-async def get_proxy_route_response(url: str) -> httpx.Response:
+async def get_proxy_route_response(url: str, method: str = "GET") -> httpx.Response:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        return await client.get("/proxy", params={"url": url})
+        return await client.request(method, "/proxy", params={"url": url})
 
 
 def replace_app_state(name: str, value):
@@ -97,6 +97,29 @@ def test_proxy_route_returns_upstream_response() -> None:
     assert proxied_response.headers["content-type"] == "text/plain"
     assert "content-length" in proxied_response.headers
     assert proxied_response.text == "proxied"
+    assert fake_client.requests[0].url == f"{PUBLIC_TEST_URL}/data"
+
+
+def test_proxy_head_route_returns_upstream_metadata_without_body() -> None:
+    fake_client = FakeProxyClient(
+        [response(200, b"body ignored", {"content-type": "text/plain", "content-length": "12"})]
+    )
+    rate_limiter = proxy.create_proxy_rate_limiter(max_requests=60, window_seconds=60)
+
+    original_proxy_client = replace_app_state("proxy_client", fake_client)
+    original_rate_limiter = replace_app_state("proxy_rate_limiter", rate_limiter)
+    original_max_response_size = replace_app_state("proxy_max_response_size_mb", proxy.DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB)
+    try:
+        proxied_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/data", method="HEAD"))
+    finally:
+        restore_app_state("proxy_client", original_proxy_client)
+        restore_app_state("proxy_rate_limiter", original_rate_limiter)
+        restore_app_state("proxy_max_response_size_mb", original_max_response_size)
+
+    assert proxied_response.status_code == 200
+    assert proxied_response.headers["content-type"] == "text/plain"
+    assert proxied_response.content == b""
+    assert fake_client.requests[0].method == "HEAD"
     assert fake_client.requests[0].url == f"{PUBLIC_TEST_URL}/data"
 
 
@@ -159,6 +182,18 @@ def test_proxy_rejects_streamed_oversized_responses() -> None:
 
     assert exc_info.value.status_code == 413
     assert exc_info.value.detail == "Upstream response exceeds 1 MB limit"
+
+
+def test_proxy_head_does_not_apply_response_size_limit() -> None:
+    fake_client = FakeProxyClient(
+        [response(200, b"", {"content-type": "text/plain", "content-length": str(PROXY_TEST_MAX_RESPONSE_SIZE_BYTES + 1)})]
+    )
+
+    proxied_response = run_async(proxy.proxy_head_url(fake_client, f"{PUBLIC_TEST_URL}/large"))
+
+    assert proxied_response.status_code == 200
+    assert proxied_response.body == b""
+    assert fake_client.requests[0].method == "HEAD"
 
 
 def test_proxy_rate_limiter_rejects_after_limit() -> None:

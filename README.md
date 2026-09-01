@@ -6,6 +6,7 @@ This project provides a FastAPI service that queries an Apache Fuseki SPARQL end
 
 - `GET /healthz`
 - `GET /proxy?url={url}`
+- `HEAD /proxy?url={url}`
 - `GET /repositories`
 - `GET /repositories/{repository-uri}/services`
 
@@ -13,6 +14,7 @@ The `proxy` endpoint has nothing to do with communicating with the registry for 
 
 The `url` query parameter must be URL encoded when it contains reserved query-string characters.
 Proxied responses are limited to 10 MB by default.
+The `HEAD` proxy request returns upstream response metadata without reading or limiting a response body.
 
 The `repository-uri` path segment must be URL encoded if it contains characters such as `/` or `:`.
 
