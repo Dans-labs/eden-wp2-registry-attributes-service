@@ -3,7 +3,6 @@ import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
-from starlette.testclient import TestClient
 
 from registry_attributes_service import proxy
 from registry_attributes_service.main import app
@@ -12,6 +11,7 @@ from registry_attributes_service.main import app
 # Public example.com IP literal. These tests use fake upstream clients and never connect to it;
 # the literal keeps SSRF validation deterministic by avoiding DNS resolution in tests.
 PUBLIC_TEST_URL = "http://93.184.216.34"
+MISSING_APP_STATE = object()
 
 
 class ChunkStream(httpx.AsyncByteStream):
@@ -55,18 +55,38 @@ def response(status_code: int = 200, content: bytes = b"ok", headers: dict[str, 
     return httpx.Response(status_code, content=content, headers=headers)
 
 
+async def get_proxy_route_response(url: str) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        return await client.get("/proxy", params={"url": url})
+
+
+def replace_app_state(name: str, value):
+    original_value = getattr(app.state, name, MISSING_APP_STATE)
+    setattr(app.state, name, value)
+    return original_value
+
+
+def restore_app_state(name: str, value) -> None:
+    if value is MISSING_APP_STATE:
+        delattr(app.state, name)
+        return
+    setattr(app.state, name, value)
+
+
 def test_proxy_route_returns_upstream_response() -> None:
     fake_client = FakeProxyClient(
         [response(203, b"proxied", {"content-type": "text/plain", "content-length": "7"})]
     )
+    rate_limiter = proxy.create_proxy_rate_limiter(max_requests=60, window_seconds=60)
 
-    with TestClient(app) as client:
-        original_proxy_client = app.state.proxy_client
-        app.state.proxy_client = fake_client
-        try:
-            proxied_response = client.get("/proxy", params={"url": f"{PUBLIC_TEST_URL}/data"})
-        finally:
-            app.state.proxy_client = original_proxy_client
+    original_proxy_client = replace_app_state("proxy_client", fake_client)
+    original_rate_limiter = replace_app_state("proxy_rate_limiter", rate_limiter)
+    try:
+        proxied_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/data"))
+    finally:
+        restore_app_state("proxy_client", original_proxy_client)
+        restore_app_state("proxy_rate_limiter", original_rate_limiter)
 
     assert proxied_response.status_code == 203
     assert proxied_response.headers["content-type"] == "text/plain"
@@ -146,17 +166,14 @@ def test_proxy_route_returns_rate_limit_response() -> None:
     fake_client = FakeProxyClient([response(200)])
     rate_limiter = proxy.create_proxy_rate_limiter(max_requests=1, window_seconds=60)
 
-    with TestClient(app) as client:
-        original_proxy_client = app.state.proxy_client
-        original_rate_limiter = app.state.proxy_rate_limiter
-        app.state.proxy_client = fake_client
-        app.state.proxy_rate_limiter = rate_limiter
-        try:
-            first_response = client.get("/proxy", params={"url": f"{PUBLIC_TEST_URL}/first"})
-            second_response = client.get("/proxy", params={"url": f"{PUBLIC_TEST_URL}/second"})
-        finally:
-            app.state.proxy_client = original_proxy_client
-            app.state.proxy_rate_limiter = original_rate_limiter
+    original_proxy_client = replace_app_state("proxy_client", fake_client)
+    original_rate_limiter = replace_app_state("proxy_rate_limiter", rate_limiter)
+    try:
+        first_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/first"))
+        second_response = run_async(get_proxy_route_response(f"{PUBLIC_TEST_URL}/second"))
+    finally:
+        restore_app_state("proxy_client", original_proxy_client)
+        restore_app_state("proxy_rate_limiter", original_rate_limiter)
 
     assert first_response.status_code == 200
     assert second_response.status_code == 429
