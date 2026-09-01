@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import socket
+from dataclasses import dataclass
 from urllib.parse import urljoin
 
 import httpx
@@ -9,6 +10,8 @@ from fastapi import HTTPException, Response
 
 ALLOWED_PROXY_SCHEMES = {"http", "https"}
 MAX_PROXY_REDIRECTS = 20
+MAX_PROXY_RESPONSE_SIZE_MB = 10
+MAX_PROXY_RESPONSE_SIZE_BYTES = MAX_PROXY_RESPONSE_SIZE_MB * 1024 * 1024
 EXCLUDED_PROXY_RESPONSE_HEADERS = {
     "connection",
     "content-encoding",
@@ -21,6 +24,13 @@ EXCLUDED_PROXY_RESPONSE_HEADERS = {
     "transfer-encoding",
     "upgrade",
 }
+
+
+@dataclass(frozen=True)
+class ProxyUpstreamResponse:
+    content: bytes
+    status_code: int
+    headers: httpx.Headers
 
 
 def create_proxy_client(timeout_seconds: float) -> httpx.AsyncClient:
@@ -51,26 +61,46 @@ def _validate_proxy_url(target_url: httpx.URL) -> None:
         raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
 
 
-async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx.URL) -> httpx.Response:
+async def _get_proxy_response(proxy_client: httpx.AsyncClient, target_url: httpx.URL) -> ProxyUpstreamResponse:
     await _raise_if_internal_target(target_url)
 
     try:
-        response = await proxy_client.get(target_url)
         redirect_count = 0
-        while response.has_redirect_location:
-            redirect_count += 1
-            if redirect_count > MAX_PROXY_REDIRECTS:
-                raise HTTPException(status_code=502, detail="Too many redirects")
+        while True:
+            async with proxy_client.stream("GET", target_url) as response:
+                if not response.has_redirect_location:
+                    content = await _read_limited_response_content(response)
+                    return ProxyUpstreamResponse(
+                        content=content,
+                        status_code=response.status_code,
+                        headers=response.headers,
+                    )
 
-            target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
-            _validate_proxy_url(target_url)
-            await _raise_if_internal_target(target_url)
+                redirect_count += 1
+                if redirect_count > MAX_PROXY_REDIRECTS:
+                    raise HTTPException(status_code=502, detail="Too many redirects")
 
-            response = await proxy_client.get(target_url)
+                target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
+                _validate_proxy_url(target_url)
+                await _raise_if_internal_target(target_url)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
 
-    return response
+
+async def _read_limited_response_content(response: httpx.Response) -> bytes:
+    content_length = response.headers.get("content-length")
+    if content_length is not None and int(content_length) > MAX_PROXY_RESPONSE_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
+
+    chunks: list[bytes] = []
+    total_size = 0
+    async for chunk in response.aiter_bytes():
+        total_size += len(chunk)
+        if total_size > MAX_PROXY_RESPONSE_SIZE_BYTES:
+            raise HTTPException(status_code=413, detail=f"Upstream response exceeds {MAX_PROXY_RESPONSE_SIZE_MB} MB limit")
+        chunks.append(chunk)
+
+    return b"".join(chunks)
 
 
 async def _raise_if_internal_target(target_url: httpx.URL) -> None:
@@ -112,7 +142,7 @@ def _is_internal_ip_address(ip_address: ipaddress.IPv4Address | ipaddress.IPv6Ad
     )
 
 
-def _build_proxy_response(upstream_response: httpx.Response) -> Response:
+def _build_proxy_response(upstream_response: ProxyUpstreamResponse) -> Response:
     headers = {
         header_name: header_value
         for header_name, header_value in upstream_response.headers.items()
