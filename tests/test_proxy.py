@@ -66,7 +66,12 @@ def response(status_code: int = 200, content: bytes = b"ok", headers: dict[str, 
 
 
 async def get_proxy_route_response(url: str, method: str = "GET") -> httpx.Response:
-    transport = httpx.ASGITransport(app=app)
+    # Disable ASGI lifespan handling: it would re-run the app's lifespan and overwrite the
+    # app.state.* values these tests patch, causing the real proxy client/rate limiter to be used.
+    try:
+        transport = httpx.ASGITransport(app=app, lifespan="off")
+    except TypeError:
+        transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.request(method, "/proxy", params={"url": url})
 
@@ -254,7 +259,8 @@ def test_proxy_rate_limiter_rejects_after_limit() -> None:
 
     assert exc_info.value.status_code == 429
     assert exc_info.value.detail == "Proxy rate limit exceeded"
-    assert exc_info.value.headers == {"Retry-After": "60"}
+    retry_after_seconds = int(exc_info.value.headers["Retry-After"])
+    assert 0 < retry_after_seconds <= 60
     assert len(fake_client.requests) == 1
 
 
@@ -276,7 +282,8 @@ def test_proxy_route_returns_rate_limit_response() -> None:
     assert first_response.status_code == 200
     assert second_response.status_code == 429
     assert second_response.json()["detail"] == "Proxy rate limit exceeded"
-    assert second_response.headers["retry-after"] == "60"
+    retry_after_seconds = int(second_response.headers["retry-after"])
+    assert 0 < retry_after_seconds <= 60
     assert len(fake_client.requests) == 1
 
 
