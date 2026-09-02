@@ -12,7 +12,7 @@ from fastapi import HTTPException, Response
 
 
 ALLOWED_PROXY_SCHEMES = {"http", "https"}
-MAX_PROXY_REDIRECTS = 20
+MAX_PROXY_REDIRECTS = 10
 DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB = 10
 EXCLUDED_PROXY_RESPONSE_HEADERS = {
     "connection",
@@ -190,7 +190,10 @@ async def _get_proxy_response(
                 if redirect_count > MAX_PROXY_REDIRECTS:
                     raise HTTPException(status_code=502, detail="Too many redirects")
 
-                target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
+                try:
+                    target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
+                except httpx.InvalidURL as exc:
+                    raise HTTPException(status_code=502, detail="Invalid redirect URL") from exc
                 _validate_proxy_url(target_url)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc

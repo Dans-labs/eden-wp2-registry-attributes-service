@@ -10,7 +10,7 @@ This project provides a FastAPI service that queries an Apache Fuseki SPARQL end
 - `GET /repositories`
 - `GET /repositories/{repository-uri}/services`
 
-The `proxy` endpoint has nothing to do with communicating with the registry for information. However, it is very useful for retrieving information from sites that have CORS restricted and disallow the client code in the browser to retrieve it.   
+The `proxy` endpoint has nothing to do with communicating with the registry for information. However, it is useful for retrieving information from sites that have CORS restrictions and disallow browser clients from fetching it directly.
 
 The `url` query parameter must be URL encoded when it contains reserved query-string characters.
 Proxied responses are limited to 10 MB by default.
