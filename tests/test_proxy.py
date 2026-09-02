@@ -1,4 +1,5 @@
 import asyncio
+import socket
 
 import httpx
 import pytest
@@ -42,8 +43,14 @@ class FakeProxyClient:
         self._responses = responses
         self.requests: list[httpx.Request] = []
 
-    def stream(self, method: str, target_url: httpx.URL) -> StreamContext:
-        request = httpx.Request(method, target_url)
+    def stream(
+        self,
+        method: str,
+        target_url: httpx.URL,
+        headers: dict[str, str] | None = None,
+        extensions: dict[str, object] | None = None,
+    ) -> StreamContext:
+        request = httpx.Request(method, target_url, headers=headers, extensions=extensions)
         self.requests.append(request)
         response = self._responses.pop(0)
         response.request = request
@@ -59,7 +66,7 @@ def response(status_code: int = 200, content: bytes = b"ok", headers: dict[str, 
 
 
 async def get_proxy_route_response(url: str, method: str = "GET") -> httpx.Response:
-    transport = httpx.ASGITransport(app=app, lifespan="off")
+    transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.request(method, "/proxy", params={"url": url})
 
@@ -149,6 +156,47 @@ def test_proxy_rejects_redirects_to_internal_targets() -> None:
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Internal targets are not allowed"
+
+
+def _stub_getaddrinfo(monkeypatch: pytest.MonkeyPatch, resolved_ip: str) -> None:
+    async def fake_getaddrinfo(self, host: str, port: int | None, *, type=None):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (resolved_ip, port or 0))]
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
+
+
+def test_proxy_pins_connection_to_resolved_ip_and_preserves_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_getaddrinfo(monkeypatch, "93.184.216.34")
+    fake_client = FakeProxyClient([response(200, b"ok")])
+
+    run_async(proxy.proxy_url(fake_client, "http://example.com/data"))
+
+    sent_request = fake_client.requests[0]
+    assert sent_request.url.host == "93.184.216.34"
+    assert sent_request.headers["host"] == "example.com"
+    assert sent_request.extensions["sni_hostname"] == "example.com"
+
+
+def test_proxy_rejects_hostname_that_resolves_to_internal_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_getaddrinfo(monkeypatch, "127.0.0.1")
+
+    with pytest.raises(HTTPException) as exc_info:
+        run_async(proxy.proxy_url(FakeProxyClient([]), "http://example.com/data"))
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Internal targets are not allowed"
+
+
+def test_proxy_rejects_unresolvable_hostname(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_getaddrinfo(self, host: str, port: int | None, *, type=None):
+        raise socket.gaierror("nope")
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
+
+    with pytest.raises(HTTPException) as exc_info:
+        run_async(proxy.proxy_url(FakeProxyClient([]), "http://nonexistent.example.invalid/data"))
+
+    assert exc_info.value.status_code == 502
 
 
 def test_proxy_rejects_declared_oversized_responses() -> None:

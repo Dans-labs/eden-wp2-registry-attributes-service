@@ -137,12 +137,18 @@ async def _get_proxy_response(
     read_body: bool,
     max_response_size_mb: int = DEFAULT_PROXY_MAX_RESPONSE_SIZE_MB,
 ) -> ProxyUpstreamResponse:
-    await _raise_if_internal_target(target_url)
-
     try:
         redirect_count = 0
         while True:
-            async with proxy_client.stream(method, target_url) as response:
+            # Pin the connection to the validated IP so a second, unvalidated DNS
+            # resolution inside httpx can't be used to bypass the SSRF check (DNS rebinding).
+            pinned_target = await _resolve_pinned_target(target_url)
+            async with proxy_client.stream(
+                method,
+                pinned_target.url,
+                headers=pinned_target.headers,
+                extensions=pinned_target.extensions,
+            ) as response:
                 if not response.has_redirect_location:
                     content = b""
                     if read_body:
@@ -159,7 +165,6 @@ async def _get_proxy_response(
 
                 target_url = httpx.URL(urljoin(str(target_url), response.headers["location"]))
                 _validate_proxy_url(target_url)
-                await _raise_if_internal_target(target_url)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail=f"Error retrieving URL: {exc}") from exc
 
@@ -190,30 +195,54 @@ def _megabytes_to_bytes(megabytes: int) -> int:
     return megabytes * 1024 * 1024
 
 
-async def _raise_if_internal_target(target_url: httpx.URL) -> None:
-    if await is_internal_target(target_url):
+@dataclass(frozen=True)
+class PinnedProxyTarget:
+    url: httpx.URL
+    headers: dict[str, str]
+    extensions: dict[str, object]
+
+
+async def _resolve_pinned_target(target_url: httpx.URL) -> PinnedProxyTarget:
+    host = target_url.host
+    if not host:
         raise HTTPException(status_code=400, detail="Internal targets are not allowed")
 
-
-async def is_internal_target(target_url: httpx.URL) -> bool:
-    if target_url.host is None:
-        return True
-
     try:
-        return _is_internal_ip_address(ipaddress.ip_address(target_url.host))
+        literal_ip = ipaddress.ip_address(host)
     except ValueError:
-        pass
+        literal_ip = None
 
+    if literal_ip is not None:
+        if _is_internal_ip_address(literal_ip):
+            raise HTTPException(status_code=400, detail="Internal targets are not allowed")
+        return PinnedProxyTarget(url=target_url, headers={}, extensions={})
+
+    resolved_ip = await _resolve_safe_ip(host, target_url.port)
+
+    # Connect to the validated IP directly; httpx must not re-resolve `host` itself,
+    # otherwise a rebinding attacker could return a different (internal) IP on the
+    # second lookup. Host/SNI are preserved so virtual hosting and TLS cert checks
+    # still target the original hostname.
+    pinned_url = target_url.copy_with(host=resolved_ip)
+    port_suffix = "" if target_url.port is None else f":{target_url.port}"
+    return PinnedProxyTarget(
+        url=pinned_url,
+        headers={"Host": f"{host}{port_suffix}"},
+        extensions={"sni_hostname": host},
+    )
+
+
+async def _resolve_safe_ip(host: str, port: int | None) -> str:
     try:
-        address_infos = await asyncio.get_running_loop().getaddrinfo(
-            target_url.host,
-            target_url.port,
-            type=socket.SOCK_STREAM,
-        )
-    except socket.gaierror:
-        return False
+        address_infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise HTTPException(status_code=502, detail=f"Could not resolve host: {host}") from exc
 
-    return any(_is_internal_ip_address(ipaddress.ip_address(address_info[4][0])) for address_info in address_infos)
+    resolved_ips = [address_info[4][0] for address_info in address_infos]
+    if any(_is_internal_ip_address(ipaddress.ip_address(resolved_ip)) for resolved_ip in resolved_ips):
+        raise HTTPException(status_code=400, detail="Internal targets are not allowed")
+
+    return resolved_ips[0]
 
 
 def _is_internal_ip_address(ip_address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
