@@ -40,7 +40,7 @@ class ProxyRateLimiter:
         self._max_requests = max_requests
         self._window_seconds = window_seconds
         self._requests: defaultdict[str, deque[float]] = defaultdict(deque)
-        self._lock = asyncio.Lock()
+        self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def check(self, client_key: str) -> None:
         if self._max_requests <= 0 or self._window_seconds <= 0:
@@ -48,7 +48,7 @@ class ProxyRateLimiter:
 
         now = time.monotonic()
         oldest_allowed = now - self._window_seconds
-        async with self._lock:
+        async with self._locks[client_key]:
             client_requests = self._requests[client_key]
             while client_requests and client_requests[0] <= oldest_allowed:
                 client_requests.popleft()
