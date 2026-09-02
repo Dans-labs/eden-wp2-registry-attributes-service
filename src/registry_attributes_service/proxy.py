@@ -41,6 +41,8 @@ class ProxyRateLimiter:
         self._window_seconds = window_seconds
         self._requests: defaultdict[str, deque[float]] = defaultdict(deque)
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._sweep_lock = asyncio.Lock()
+        self._last_sweep = time.monotonic()
 
     async def check(self, client_key: str) -> None:
         if self._max_requests <= 0 or self._window_seconds <= 0:
@@ -62,6 +64,31 @@ class ProxyRateLimiter:
                 )
 
             client_requests.append(now)
+
+        await self._evict_stale_clients(now, oldest_allowed)
+
+    async def _evict_stale_clients(self, now: float, oldest_allowed: float) -> None:
+        # Bound growth of _requests/_locks (one entry per distinct client_key ever seen)
+        # by sweeping at most once per window instead of on every call.
+        if now - self._last_sweep < self._window_seconds:
+            return
+
+        async with self._sweep_lock:
+            if now - self._last_sweep < self._window_seconds:
+                return
+            self._last_sweep = now
+
+            stale_keys = [
+                key
+                for key, timestamps in self._requests.items()
+                if not timestamps or timestamps[-1] <= oldest_allowed
+            ]
+            for key in stale_keys:
+                lock = self._locks.get(key)
+                if lock is not None and lock.locked():
+                    continue
+                self._requests.pop(key, None)
+                self._locks.pop(key, None)
 
 
 def create_proxy_client(timeout_seconds: float) -> httpx.AsyncClient:
