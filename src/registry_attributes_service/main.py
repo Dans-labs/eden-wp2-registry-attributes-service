@@ -44,10 +44,12 @@ async def healthz() -> HealthResponse:
     status = "ok" if fuseki_available else "degraded"
     return HealthResponse(status=status, fuseki_available=fuseki_available)
 
-
-@app.get("/proxy")
+# Note that we need to handle HEAD specifically, otherwise we get the default head behavior of FastAPI (via GET) which is not what we want
+@app.get("/proxy", methods=["GET", "HEAD"])
 async def proxy(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
     client_key = request.client.host if request.client else "unknown"
+    if request.method == "HEAD":
+        return await proxy_head_url(app.state.proxy_client, url, app.state.proxy_rate_limiter, client_key)
     return await proxy_url(
         app.state.proxy_client,
         url,
@@ -55,12 +57,6 @@ async def proxy(request: Request, url: Annotated[str, Query(description="URL to 
         client_key,
         app.state.proxy_max_response_size_mb,
     )
-
-
-@app.head("/proxy")
-async def proxy_head(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
-    client_key = request.client.host if request.client else "unknown"
-    return await proxy_head_url(app.state.proxy_client, url, app.state.proxy_rate_limiter, client_key)
 
 
 @app.get("/repositories", response_model=RepositoryListResponse)
