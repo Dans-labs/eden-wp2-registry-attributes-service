@@ -59,7 +59,7 @@ def response(status_code: int = 200, content: bytes = b"ok", headers: dict[str, 
 
 
 async def get_proxy_route_response(url: str, method: str = "GET") -> httpx.Response:
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx.ASGITransport(app=app, lifespan="off")
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         return await client.request(method, "/proxy", params={"url": url})
 

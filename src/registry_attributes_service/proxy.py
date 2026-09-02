@@ -211,7 +211,7 @@ async def is_internal_target(target_url: httpx.URL) -> bool:
             type=socket.SOCK_STREAM,
         )
     except socket.gaierror:
-        return True
+        return False
 
     return any(_is_internal_ip_address(ipaddress.ip_address(address_info[4][0])) for address_info in address_infos)
 
