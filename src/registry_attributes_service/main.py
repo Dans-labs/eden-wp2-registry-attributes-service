@@ -45,7 +45,10 @@ async def healthz() -> HealthResponse:
     return HealthResponse(status=status, fuseki_available=fuseki_available)
 
 # Note that we need to handle HEAD specifically, otherwise we get the default head behavior of FastAPI (via GET) which is not what we want
-@app.api_route("/proxy", methods=["GET", "HEAD"])
+#@app.api_route("/proxy", methods=["GET", "HEAD"])
+# Can not use the api_route due to a Swagger bug which make the docs page wrong for the HEAD request
+@app.head("/proxy")
+@app.get("/proxy")
 async def proxy(request: Request, url: Annotated[str, Query(description="URL to retrieve and proxy")]) -> Response:
     client_key = request.client.host if request.client else "unknown"
     if request.method == "HEAD":
