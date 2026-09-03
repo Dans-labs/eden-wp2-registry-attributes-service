@@ -5,8 +5,16 @@ This project provides a FastAPI service that queries an Apache Fuseki SPARQL end
 ## Endpoints
 
 - `GET /healthz`
+- `GET /proxy?url={url}`
+- `HEAD /proxy?url={url}`
 - `GET /repositories`
 - `GET /repositories/{repository-uri}/services`
+
+The `proxy` endpoint has nothing to do with communicating with the registry for information. However, it is useful for retrieving information from sites that have CORS restrictions and disallow browser clients from fetching it directly.
+
+The `url` query parameter must be URL encoded when it contains reserved query-string characters.
+Proxied responses are limited to 10 MB by default.
+The `HEAD` proxy request returns upstream response metadata without reading or limiting a response body.
 
 The `repository-uri` path segment must be URL encoded if it contains characters such as `/` or `:`.
 
@@ -18,6 +26,9 @@ Configuration is provided through environment variables with the `REGISTRY_` pre
 - `REGISTRY_FUSEKI_USERNAME`: optional username for Fuseki HTTP Basic authentication.
 - `REGISTRY_FUSEKI_PASSWORD`: optional password for Fuseki HTTP Basic authentication.
 - `REGISTRY_SPARQL_TIMEOUT_SECONDS`: request timeout for SPARQL queries.
+- `REGISTRY_PROXY_MAX_RESPONSE_SIZE_MB`: maximum proxied response size in MB (default: `10`).
+- `REGISTRY_PROXY_RATE_LIMIT_REQUESTS`: maximum proxy requests per client in each rate-limit window (default: `60`).
+- `REGISTRY_PROXY_RATE_LIMIT_WINDOW_SECONDS`: proxy rate-limit window in seconds (default: `60`).
 - `REGISTRY_CORS_ALLOWED_ORIGINS`: optional JSON array of browser origins allowed to call the API (default: `["*"]`).
 - `REGISTRY_REPOSITORY_GRAPH_PREFIX`: named graph prefix for repository discovery (default: `eden://harvester/harmonized/`).
 - `REGISTRY_REPOSITORY_CATALOG_TYPE_LITERAL`: literal value used in `dcterms:type` for repositories (default: `dcat:Catalog`).
