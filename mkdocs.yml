@@ -1,0 +1,55 @@
+site_name: WP2 Registry Attributes Service
+site_description: FastAPI service for discovering repository and service metadata from an EDEN WP2 Fuseki registry.
+site_url: https://dans-labs.github.io/eden-wp2-registry-attributes-service/
+repo_url: https://github.com/Dans-labs/eden-wp2-registry-attributes-service
+repo_name: Dans-labs/eden-wp2-registry-attributes-service
+docs_dir: docs
+exclude_docs: |
+  casts/
+  requirements.txt
+  Dockerfile
+
+plugins:
+  - search
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - tables
+  - footnotes
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - First request with curl: tutorials/first-request-curl.md
+  - How-to guides:
+      - Run with Docker Compose: how-to/docker-compose.md
+      - Build and publish the documentation: how-to/documentation.md
+  - Reference:
+      - REST API: reference/rest-api.md
+      - Configuration: reference/configuration.md
+      - Response formats: reference/response-formats.md
+  - Explanation:
+      - Architecture and design: explanation/architecture.md
+      - Proxy safeguards: explanation/proxy-safeguards.md
